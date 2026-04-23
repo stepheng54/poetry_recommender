@@ -1,0 +1,12 @@
+# Data files (too large for GitHub)
+*.npy
+*.csv
+
+# Python
+__pycache__/
+*.pyc
+.env
+venv/
+
+# Flask
+instance/
