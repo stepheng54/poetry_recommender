@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Your Recommendations — Poetry Recommender</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Poetry Recommender</h1>
+      <nav>
+        <a href="/" class="btn">Back to Browse</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="recs-header">
+      <h2>Your Recommendations</h2>
+      <p id="recs-subtitle" class="subtitle"></p>
+    </section>
+
+    <div id="liked-section" class="liked-strip hidden">
+      <h3>Poems you liked</h3>
+      <div id="liked-list"></div>
+    </div>
+
+    <div id="recs-container">
+      <div id="recs-list"></div>
+    </div>
+  </main>
+
+  <!-- Poem detail modal -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" id="modal-close">&#x2715;</button>
+      <div id="modal-content"></div>
+      <div class="modal-actions">
+        <a id="modal-source-link" class="btn" href="#" target="_blank" rel="noopener">View source</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function showError(msg) {
+      document.getElementById('recs-list').innerHTML =
+        `<div class="empty-state"><p>${msg}</p></div>`;
+    }
+
+    async function boot() {
+      try {
+        const [recsRes, likedRes] = await Promise.all([
+          fetch('/recommend?n=10'),
+          fetch('/liked'),
+        ]);
+
+        if (!recsRes.ok) {
+          let reason = 'Something went wrong. Please try again.';
+          try {
+            const err = await recsRes.json();
+            if (err.error === 'no liked poems yet') {
+              reason = 'You haven\'t liked any poems yet. <a href="/">Browse poems</a> and like a few to get recommendations.';
+            }
+          } catch (_) {}
+          showError(reason);
+          return;
+        }
+
+        const { recommendations, liked_count } = await recsRes.json();
+        const { liked } = await likedRes.json();
+
+        document.getElementById('recs-subtitle').textContent =
+          `Based on ${liked_count} poem${liked_count !== 1 ? 's' : ''} you liked`;
+
+        renderLiked(liked);
+        renderRecs(recommendations);
+      } catch (err) {
+        showError(`Error loading recommendations: ${err.message}`);
+      }
+    }
+
+    function renderLiked(liked) {
+      if (!liked.length) return;
+      const section = document.getElementById('liked-section');
+      section.classList.remove('hidden');
+      const list = document.getElementById('liked-list');
+      liked.forEach(poem => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = `${poem.title} · ${poem.author}`;
+        list.appendChild(chip);
+      });
+    }
+
+    function renderRecs(recs) {
+      const list = document.getElementById('recs-list');
+      if (!recs.length) {
+        list.innerHTML = '<p class="empty">No recommendations found.</p>';
+        return;
+      }
+
+      recs.forEach((poem, i) => {
+        const card = document.createElement('div');
+        card.className = 'poem-card rec-card';
+        card.innerHTML = `
+          <div class="poem-meta">
+            <span class="rec-rank">#${i + 1}</span>
+            <span class="poem-lang">${poem.lang}</span>
+            <span class="similarity-badge">${(poem.similarity_score * 100).toFixed(1)}% match</span>
+          </div>
+          <h3 class="poem-title">${escHtml(poem.title)}</h3>
+          <p class="poem-author">${escHtml(poem.author)}</p>
+          <p class="poem-preview">${escHtml((poem.body || '').slice(0, 300))}</p>
+          <div class="card-actions">
+            <button class="btn btn-small read-btn" data-index="${poem.index}">Read</button>
+            ${poem.url ? `<a class="btn btn-small" href="${escHtml(poem.url)}" target="_blank" rel="noopener">Source</a>` : ''}
+          </div>
+        `;
+        card.querySelector('.read-btn').addEventListener('click', () => openModal(poem));
+        list.appendChild(card);
+      });
+    }
+
+    function openModal(poem) {
+      const content = document.getElementById('modal-content');
+      content.innerHTML = `
+        <span class="poem-lang">${poem.lang}</span>
+        <h2>${escHtml(poem.title)}</h2>
+        <p class="poem-author">${escHtml(poem.author)}</p>
+        <pre class="poem-body">${escHtml(poem.body || '')}</pre>
+      `;
+      const sourceLink = document.getElementById('modal-source-link');
+      if (poem.url) {
+        sourceLink.href = poem.url;
+        sourceLink.style.display = '';
+      } else {
+        sourceLink.style.display = 'none';
+      }
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    document.getElementById('modal-overlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeModal();
+    });
+
+    function escHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    boot();
+  </script>
+</body>
+</html>

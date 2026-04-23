@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Poetry Recommender</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Poetry Recommender</h1>
+      <nav>
+        <span id="liked-count-badge" class="badge hidden">0 liked</span>
+        <a href="/recommendations-page" class="btn btn-primary">Get Recommendations</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="search-bar">
+      <input id="search-input" type="text" placeholder="Search by title, author, or keyword…" />
+      <select id="lang-select">
+        <option value="">All languages</option>
+      </select>
+      <button id="search-btn" class="btn">Search</button>
+    </section>
+
+    <section id="results">
+      <div id="poem-list"></div>
+      <div id="pagination" class="pagination"></div>
+    </section>
+  </main>
+
+  <!-- Poem detail modal -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" id="modal-close">&#x2715;</button>
+      <div id="modal-content"></div>
+      <div class="modal-actions">
+        <button id="modal-like-btn" class="btn btn-primary">Like this poem</button>
+        <a id="modal-source-link" class="btn" href="#" target="_blank" rel="noopener">View source</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let currentPage = 1;
+    let likedSet = new Set();
+
+    // ── boot ──────────────────────────────────────────────────────────────────
+    async function boot() {
+      await loadLanguages();
+      await loadLiked();
+      await fetchPoems();
+    }
+
+    async function loadLanguages() {
+      const res = await fetch('/languages');
+      const { languages } = await res.json();
+      const sel = document.getElementById('lang-select');
+      languages.forEach(lang => {
+        const opt = document.createElement('option');
+        opt.value = lang;
+        opt.textContent = lang;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function loadLiked() {
+      const res = await fetch('/liked');
+      const { liked } = await res.json();
+      likedSet = new Set(liked.map(p => p.index));
+      updateBadge();
+    }
+
+    // ── fetch poems ───────────────────────────────────────────────────────────
+    async function fetchPoems(page = 1) {
+      currentPage = page;
+      const q = document.getElementById('search-input').value.trim();
+      const lang = document.getElementById('lang-select').value;
+
+      const params = new URLSearchParams({ page });
+      if (q) params.set('q', q);
+      if (lang) params.set('lang', lang);
+
+      const res = await fetch('/poems?' + params);
+      const data = await res.json();
+      renderPoems(data);
+    }
+
+    function renderPoems({ poems, total, page, pages }) {
+      const list = document.getElementById('poem-list');
+      list.innerHTML = '';
+
+      if (!poems.length) {
+        list.innerHTML = '<p class="empty">No poems found.</p>';
+        document.getElementById('pagination').innerHTML = '';
+        return;
+      }
+
+      poems.forEach(poem => {
+        const card = document.createElement('div');
+        card.className = 'poem-card';
+        card.innerHTML = `
+          <div class="poem-meta">
+            <span class="poem-lang">${poem.lang}</span>
+          </div>
+          <h3 class="poem-title">${escHtml(poem.title)}</h3>
+          <p class="poem-author">${escHtml(poem.author)}</p>
+          <p class="poem-preview">${escHtml(poem.body)}</p>
+          <div class="card-actions">
+            <button class="btn btn-small read-btn"
+                    data-index="${poem.index}"
+                    data-title="${escHtml(poem.title)}"
+                    data-author="${escHtml(poem.author)}"
+                    data-lang="${escHtml(poem.lang)}"
+                    data-body="${escHtml(poem.body)}"
+                    data-url="${escHtml(poem.url)}">Read</button>
+            <button class="btn btn-small like-btn ${likedSet.has(poem.index) ? 'liked' : ''}"
+                    data-index="${poem.index}">
+              ${likedSet.has(poem.index) ? 'Liked' : 'Like'}
+            </button>
+          </div>
+        `;
+        list.appendChild(card);
+      });
+
+      renderPagination(page, pages);
+    }
+
+    function renderPagination(page, pages) {
+      const nav = document.getElementById('pagination');
+      nav.innerHTML = '';
+      if (pages <= 1) return;
+
+      const prev = document.createElement('button');
+      prev.className = 'btn btn-small';
+      prev.textContent = 'Prev';
+      prev.disabled = page <= 1;
+      prev.addEventListener('click', () => fetchPoems(page - 1));
+      nav.appendChild(prev);
+
+      const info = document.createElement('span');
+      info.className = 'page-info';
+      info.textContent = `Page ${page} of ${pages}`;
+      nav.appendChild(info);
+
+      const next = document.createElement('button');
+      next.className = 'btn btn-small';
+      next.textContent = 'Next';
+      next.disabled = page >= pages;
+      next.addEventListener('click', () => fetchPoems(page + 1));
+      nav.appendChild(next);
+    }
+
+    // ── like / unlike ─────────────────────────────────────────────────────────
+    async function toggleLike(index) {
+      const isLiked = likedSet.has(index);
+      const method = isLiked ? 'DELETE' : 'POST';
+      const res = await fetch('/like', {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ index }),
+      });
+      const { liked } = await res.json();
+      likedSet = new Set(liked);
+      updateBadge();
+      refreshLikeButtons(index);
+    }
+
+    function refreshLikeButtons(index) {
+      document.querySelectorAll(`.like-btn[data-index="${index}"]`).forEach(btn => {
+        const liked = likedSet.has(index);
+        btn.textContent = liked ? 'Liked' : 'Like';
+        btn.classList.toggle('liked', liked);
+      });
+      // also update modal button if open
+      const modalBtn = document.getElementById('modal-like-btn');
+      if (modalBtn && parseInt(modalBtn.dataset.index) === index) {
+        const liked = likedSet.has(index);
+        modalBtn.textContent = liked ? 'Unlike' : 'Like this poem';
+        modalBtn.classList.toggle('liked', liked);
+      }
+    }
+
+    function updateBadge() {
+      const badge = document.getElementById('liked-count-badge');
+      if (likedSet.size > 0) {
+        badge.textContent = `${likedSet.size} liked`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    // ── modal ─────────────────────────────────────────────────────────────────
+    function openModal(poem) {
+      const content = document.getElementById('modal-content');
+      content.innerHTML = `
+        <span class="poem-lang">${poem.lang}</span>
+        <h2>${escHtml(poem.title)}</h2>
+        <p class="poem-author">${escHtml(poem.author)}</p>
+        <pre class="poem-body">${escHtml(poem.body)}</pre>
+      `;
+      const likeBtn = document.getElementById('modal-like-btn');
+      likeBtn.dataset.index = poem.index;
+      const liked = likedSet.has(poem.index);
+      likeBtn.textContent = liked ? 'Unlike' : 'Like this poem';
+      likeBtn.classList.toggle('liked', liked);
+
+      const sourceLink = document.getElementById('modal-source-link');
+      if (poem.url) {
+        sourceLink.href = poem.url;
+        sourceLink.style.display = '';
+      } else {
+        sourceLink.style.display = 'none';
+      }
+
+      document.getElementById('modal-overlay').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-overlay').classList.add('hidden');
+    }
+
+    // ── event delegation ──────────────────────────────────────────────────────
+    document.getElementById('poem-list').addEventListener('click', async e => {
+      const likeBtn = e.target.closest('.like-btn');
+      const readBtn = e.target.closest('.read-btn');
+      if (likeBtn) {
+        await toggleLike(parseInt(likeBtn.dataset.index));
+      } else if (readBtn) {
+        openModal({
+          index: parseInt(readBtn.dataset.index),
+          title: readBtn.dataset.title,
+          author: readBtn.dataset.author,
+          lang: readBtn.dataset.lang,
+          body: readBtn.dataset.body,
+          url: readBtn.dataset.url,
+        });
+      }
+    });
+
+    document.getElementById('modal-like-btn').addEventListener('click', async e => {
+      await toggleLike(parseInt(e.currentTarget.dataset.index));
+    });
+
+    document.getElementById('modal-close').addEventListener('click', closeModal);
+    document.getElementById('modal-overlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeModal();
+    });
+
+    document.getElementById('search-btn').addEventListener('click', () => fetchPoems(1));
+    document.getElementById('search-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter') fetchPoems(1);
+    });
+    document.getElementById('lang-select').addEventListener('change', () => fetchPoems(1));
+
+    // ── utils ─────────────────────────────────────────────────────────────────
+    function escHtml(str) {
+      if (!str) return '';
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    boot();
+  </script>
+</body>
+</html>
