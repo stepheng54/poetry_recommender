@@ -10,10 +10,12 @@ from sklearn.metrics.pairwise import cosine_similarity
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+# Needed so Flask sees the real client IP/protocol when running behind HF Spaces' proxy
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("FLASK_SECRET", "dev-secret-change-in-prod")
 app.config["PERMANENT_SESSION_LIFETIME"] = 60 * 60 * 24 * 30  # 30 days
 if os.environ.get("PRODUCTION"):
+    # HF Spaces embeds the app in an iframe over HTTPS; cookies require SameSite=None;Secure to be sent cross-origin
     app.config["SESSION_COOKIE_SAMESITE"] = "None"
     app.config["SESSION_COOKIE_SECURE"] = True
 
@@ -49,12 +51,11 @@ ALLITERATION_CACHE = os.path.join(BASE_DIR, "alliteration_scores.npy")
 if os.path.exists(ALLITERATION_CACHE):
     alliteration_scores = np.load(ALLITERATION_CACHE)
 else:
-    print("Computing alliteration scores (one-time, will be cached)...")
+    # First-run only: ~30-60s for 229k poems; result is cached so subsequent starts are instant
     _raw = df["body"].apply(_alliteration_score).values
     _max = _raw.max()
     alliteration_scores = _raw / _max if _max > 0 else _raw
     np.save(ALLITERATION_CACHE, alliteration_scores)
-    print("Done — cached to alliteration_scores.npy")
 
 
 def init_db():
@@ -108,6 +109,7 @@ def recommend_for_user(liked_indices, top_n=10, lang=""):
     results["index"] = ranked
     results["similarity_score"] = cosine_scores[ranked].round(3)
     results["alliteration_score"] = alliteration_scores[ranked].round(3)
+    # json.loads+to_json avoids NaN serialization errors that break JSON.parse in the browser
     return json.loads(results.to_json(orient="records"))
 
 
