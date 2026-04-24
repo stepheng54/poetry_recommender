@@ -9,9 +9,10 @@
 <body>
   <header>
     <div class="header-inner">
-      <h1>Poetry Recommender</h1>
+      <h1><a href="/">Poetry Recommender</a></h1>
       <nav>
-        <a href="/" class="btn">Back to Browse</a>
+        <a href="/discover" class="btn">Discover</a>
+        <a href="/" class="btn">Browse</a>
       </nav>
     </div>
   </header>
@@ -20,6 +21,12 @@
     <section class="recs-header">
       <h2>Your Recommendations</h2>
       <p id="recs-subtitle" class="subtitle"></p>
+      <div class="recs-filter-bar">
+        <label for="recs-lang" class="recs-filter-label">Filter by language:</label>
+        <select id="recs-lang" class="recs-lang-select">
+          <option value="">All languages</option>
+        </select>
+      </div>
     </section>
 
     <div id="liked-section" class="liked-strip hidden">
@@ -49,26 +56,41 @@
         `<div class="empty-state"><p>${msg}</p></div>`;
     }
 
+    async function loadLanguages() {
+      const res = await fetch('/languages');
+      const { languages } = await res.json();
+      const sel = document.getElementById('recs-lang');
+      languages.forEach(lang => {
+        const opt = document.createElement('option');
+        opt.value = lang;
+        opt.textContent = lang;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function fetchRecs() {
+      const lang = document.getElementById('recs-lang').value;
+      const params = new URLSearchParams({ n: 10 });
+      if (lang) params.set('lang', lang);
+      const res = await fetch('/recommend?' + params);
+      if (!res.ok) return null;
+      return res.json();
+    }
+
     async function boot() {
       try {
-        const [recsRes, likedRes] = await Promise.all([
-          fetch('/recommend?n=10'),
+        const [, likedRes] = await Promise.all([
+          loadLanguages(),
           fetch('/liked'),
         ]);
 
-        if (!recsRes.ok) {
-          let reason = 'Something went wrong. Please try again.';
-          try {
-            const err = await recsRes.json();
-            if (err.error === 'no liked poems yet') {
-              reason = 'You haven\'t liked any poems yet. <a href="/">Browse poems</a> and like a few to get recommendations.';
-            }
-          } catch (_) {}
-          showError(reason);
+        const recsData = await fetchRecs();
+        if (!recsData) {
+          showError('You haven\'t liked any poems yet. <a href="/">Browse poems</a> and like a few to get recommendations.');
           return;
         }
 
-        const { recommendations, liked_count } = await recsRes.json();
+        const { recommendations, liked_count } = recsData;
         const { liked } = await likedRes.json();
 
         document.getElementById('recs-subtitle').textContent =
@@ -80,6 +102,13 @@
         showError(`Error loading recommendations: ${err.message}`);
       }
     }
+
+    document.getElementById('recs-lang').addEventListener('change', async () => {
+      const data = await fetchRecs();
+      if (data) renderRecs(data.recommendations);
+      else document.getElementById('recs-list').innerHTML =
+        '<p class="empty">No recommendations found for this language.</p>';
+    });
 
     function renderLiked(liked) {
       if (!liked.length) return;
@@ -96,8 +125,9 @@
 
     function renderRecs(recs) {
       const list = document.getElementById('recs-list');
+      list.innerHTML = '';
       if (!recs.length) {
-        list.innerHTML = '<p class="empty">No recommendations found.</p>';
+        list.innerHTML = '<p class="empty">No recommendations found for this language.</p>';
         return;
       }
 

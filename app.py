@@ -57,12 +57,20 @@ def get_liked_indices(user_id):
         ).fetchall()]
 
 
-def recommend_for_user(liked_indices, top_n=10):
+def recommend_for_user(liked_indices, top_n=10, lang=""):
     liked_set = set(liked_indices)
     user_vec = np.mean(embeddings[liked_indices], axis=0)
     scores = cosine_similarity([user_vec], embeddings)[0]
     ranked = scores.argsort()[::-1]
-    ranked = np.array([i for i in ranked if i not in liked_set][:top_n])
+    if lang:
+        lang_vals = df["lang"].str.lower().values
+        target = lang.lower()
+        filtered = [i for i in ranked if i not in liked_set and lang_vals[i] == target]
+    else:
+        filtered = [i for i in ranked if i not in liked_set]
+    ranked = np.array(filtered[:top_n])
+    if len(ranked) == 0:
+        return []
     results = df.iloc[ranked][["title", "author", "url", "lang", "body"]].copy()
     results = results.reset_index(drop=True)
     results["index"] = ranked
@@ -73,6 +81,11 @@ def recommend_for_user(liked_indices, top_n=10):
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/discover")
+def discover_page():
+    return render_template("discover.html")
 
 
 @app.route("/recommendations-page")
@@ -159,7 +172,8 @@ def recommend():
         return jsonify({"error": "no liked poems yet"}), 400
 
     top_n = int(request.args.get("n", 10))
-    recs = recommend_for_user(liked, top_n=top_n)
+    lang = request.args.get("lang", "").strip()
+    recs = recommend_for_user(liked, top_n=top_n, lang=lang)
     return jsonify({"recommendations": recs, "liked_count": len(liked)})
 
 
@@ -176,6 +190,7 @@ def liked_poems():
             "author": row["author"],
             "lang": row["lang"],
             "url": row["url"],
+            "body": row["body"],
         })
     return jsonify({"liked": results})
 
