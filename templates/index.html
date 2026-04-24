@@ -11,7 +11,7 @@
     <div class="header-inner">
       <h1>Poetry Recommender</h1>
       <nav>
-        <span id="liked-count-badge" class="badge hidden">0 liked</span>
+        <button id="liked-count-badge" class="badge hidden">0 liked</button>
         <a href="/recommendations-page" class="btn btn-primary">Get Recommendations</a>
       </nav>
     </div>
@@ -31,6 +31,15 @@
       <div id="pagination" class="pagination"></div>
     </section>
   </main>
+
+  <!-- Liked poems modal -->
+  <div id="liked-modal-overlay" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" id="liked-modal-close">&#x2715;</button>
+      <h2 style="margin-bottom: 1rem;">Poems You Liked</h2>
+      <div id="liked-modal-list"></div>
+    </div>
+  </div>
 
   <!-- Poem detail modal -->
   <div id="modal-overlay" class="modal-overlay hidden">
@@ -194,6 +203,47 @@
       }
     }
 
+    // ── liked poems modal ─────────────────────────────────────────────────────
+    async function openLikedModal() {
+      const res = await fetch('/liked');
+      const { liked } = await res.json();
+      const list = document.getElementById('liked-modal-list');
+      list.innerHTML = '';
+
+      if (!liked.length) {
+        list.innerHTML = '<p class="empty">You haven\'t liked any poems yet.</p>';
+      } else {
+        liked.forEach(poem => {
+          const row = document.createElement('div');
+          row.className = 'liked-modal-row';
+          row.innerHTML = `
+            <div class="liked-modal-info">
+              <span class="poem-lang">${escHtml(poem.lang)}</span>
+              <span class="liked-modal-title">${escHtml(poem.title)}</span>
+              <span class="liked-modal-author">${escHtml(poem.author)}</span>
+            </div>
+            <div class="liked-modal-actions">
+              <button class="btn btn-small read-liked-btn"
+                      data-index="${poem.index}"
+                      data-title="${escHtml(poem.title)}"
+                      data-author="${escHtml(poem.author)}"
+                      data-lang="${escHtml(poem.lang)}"
+                      data-body="${escHtml(poem.body)}"
+                      data-url="${escHtml(poem.url || '')}">Read</button>
+              <button class="btn btn-small liked unlike-btn" data-index="${poem.index}">Unlike</button>
+            </div>
+          `;
+          list.appendChild(row);
+        });
+      }
+
+      document.getElementById('liked-modal-overlay').classList.remove('hidden');
+    }
+
+    function closeLikedModal() {
+      document.getElementById('liked-modal-overlay').classList.add('hidden');
+    }
+
     // ── modal ─────────────────────────────────────────────────────────────────
     function openModal(poem) {
       const content = document.getElementById('modal-content');
@@ -249,6 +299,37 @@
     document.getElementById('modal-close').addEventListener('click', closeModal);
     document.getElementById('modal-overlay').addEventListener('click', e => {
       if (e.target === e.currentTarget) closeModal();
+    });
+
+    document.getElementById('liked-count-badge').addEventListener('click', openLikedModal);
+
+    document.getElementById('liked-modal-close').addEventListener('click', closeLikedModal);
+    document.getElementById('liked-modal-overlay').addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeLikedModal();
+    });
+
+    document.getElementById('liked-modal-list').addEventListener('click', async e => {
+      const readBtn = e.target.closest('.read-liked-btn');
+      const unlikeBtn = e.target.closest('.unlike-btn');
+      if (readBtn) {
+        closeLikedModal();
+        openModal({
+          index: parseInt(readBtn.dataset.index),
+          title: readBtn.dataset.title,
+          author: readBtn.dataset.author,
+          lang: readBtn.dataset.lang,
+          body: readBtn.dataset.body,
+          url: readBtn.dataset.url,
+        });
+      } else if (unlikeBtn) {
+        const index = parseInt(unlikeBtn.dataset.index);
+        await toggleLike(index);
+        unlikeBtn.closest('.liked-modal-row').remove();
+        if (!document.getElementById('liked-modal-list').children.length) {
+          document.getElementById('liked-modal-list').innerHTML =
+            '<p class="empty">You haven\'t liked any poems yet.</p>';
+        }
+      }
     });
 
     document.getElementById('search-btn').addEventListener('click', () => fetchPoems(1));

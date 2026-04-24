@@ -92,8 +92,50 @@ main {
   border-radius: 999px;
   font-size: 0.8rem;
   font-family: sans-serif;
+  border: none;
+  cursor: pointer;
+  transition: background 0.15s;
 }
+.badge:hover { background: #4a2f80; }
 .hidden { display: none !important; }
+
+/* ── liked poems modal list ──────────────────────────────────────────────── */
+.liked-modal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid #eee;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.liked-modal-row:last-child { border-bottom: none; }
+
+.liked-modal-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.liked-modal-title {
+  font-weight: bold;
+  font-size: 0.95rem;
+}
+
+.liked-modal-author {
+  color: #666;
+  font-style: italic;
+  font-size: 0.85rem;
+}
+
+.liked-modal-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
 
 /* ── search bar ──────────────────────────────────────────────────────────── */
 .search-bar {
