@@ -273,6 +273,15 @@ main {
   border-radius: 3px;
 }
 
+.alliteration-badge {
+  font-family: sans-serif;
+  font-size: 0.72rem;
+  background: #fef3e2;
+  color: #a05c00;
+  padding: 0.15rem 0.5rem;
+  border-radius: 3px;
+}
+
 /* ── liked strip ─────────────────────────────────────────────────────────── */
 .liked-strip {
   background: #f7f4ff;

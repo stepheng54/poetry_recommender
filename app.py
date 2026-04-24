@@ -1,15 +1,21 @@
 import json
 import os
+import re
 import sqlite3
 import uuid
 import numpy as np
 import pandas as pd
 from flask import Flask, request, jsonify, session, render_template
 from sklearn.metrics.pairwise import cosine_similarity
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("FLASK_SECRET", "dev-secret-change-in-prod")
 app.config["PERMANENT_SESSION_LIFETIME"] = 60 * 60 * 24 * 30  # 30 days
+if os.environ.get("PRODUCTION"):
+    app.config["SESSION_COOKIE_SAMESITE"] = "None"
+    app.config["SESSION_COOKIE_SECURE"] = True
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMBEDDINGS_PATH = os.path.join(BASE_DIR, "poem_multilingual_embeddings_5lang.npy")
@@ -24,6 +30,31 @@ df["title"] = df["title"].fillna("")
 df["author"] = df["author"].fillna("")
 
 PAGE_SIZE = 20
+ALLITERATION_WEIGHT = 0.2
+
+
+def _alliteration_score(text):
+    pairs = alliterating = 0
+    for line in text.split("\n"):
+        words = [w for w in re.sub(r"[^\w\s]", "", line.lower()).split() if w and w[0].isalpha()]
+        for a, b in zip(words, words[1:]):
+            pairs += 1
+            if a[0] == b[0]:
+                alliterating += 1
+    return alliterating / pairs if pairs else 0.0
+
+
+ALLITERATION_CACHE = os.path.join(BASE_DIR, "alliteration_scores.npy")
+
+if os.path.exists(ALLITERATION_CACHE):
+    alliteration_scores = np.load(ALLITERATION_CACHE)
+else:
+    print("Computing alliteration scores (one-time, will be cached)...")
+    _raw = df["body"].apply(_alliteration_score).values
+    _max = _raw.max()
+    alliteration_scores = _raw / _max if _max > 0 else _raw
+    np.save(ALLITERATION_CACHE, alliteration_scores)
+    print("Done — cached to alliteration_scores.npy")
 
 
 def init_db():
@@ -60,8 +91,9 @@ def get_liked_indices(user_id):
 def recommend_for_user(liked_indices, top_n=10, lang=""):
     liked_set = set(liked_indices)
     user_vec = np.mean(embeddings[liked_indices], axis=0)
-    scores = cosine_similarity([user_vec], embeddings)[0]
-    ranked = scores.argsort()[::-1]
+    cosine_scores = cosine_similarity([user_vec], embeddings)[0]
+    final_scores = (1 - ALLITERATION_WEIGHT) * cosine_scores + ALLITERATION_WEIGHT * alliteration_scores
+    ranked = final_scores.argsort()[::-1]
     if lang:
         lang_vals = df["lang"].str.lower().values
         target = lang.lower()
@@ -74,7 +106,8 @@ def recommend_for_user(liked_indices, top_n=10, lang=""):
     results = df.iloc[ranked][["title", "author", "url", "lang", "body"]].copy()
     results = results.reset_index(drop=True)
     results["index"] = ranked
-    results["similarity_score"] = scores[ranked].round(3)
+    results["similarity_score"] = cosine_scores[ranked].round(3)
+    results["alliteration_score"] = alliteration_scores[ranked].round(3)
     return json.loads(results.to_json(orient="records"))
 
 
@@ -202,4 +235,6 @@ def languages():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "0") == "1"
+    app.run(host="0.0.0.0", port=port, debug=debug)

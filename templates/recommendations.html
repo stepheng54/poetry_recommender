@@ -139,6 +139,7 @@
             <span class="rec-rank">#${i + 1}</span>
             <span class="poem-lang">${poem.lang}</span>
             <span class="similarity-badge">${(poem.similarity_score * 100).toFixed(1)}% match</span>
+            ${poem.alliteration_score > 0 ? `<span class="alliteration-badge">✦ alliteration ${(poem.alliteration_score * 100).toFixed(0)}%</span>` : ''}
           </div>
           <h3 class="poem-title">${escHtml(poem.title)}</h3>
           <p class="poem-author">${escHtml(poem.author)}</p>
